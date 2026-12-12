@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mein Zeitverzögerter RSS-Reader</title>
+    <style>
+        :root {
+            --bg: #f4f6f9;
+            --card-bg: #ffffff;
+            --text: #1e293b;
+            --muted: #64748b;
+            --accent: #6366f1;
+            --border: #e2e8f0;
+        }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background-color: var(--bg);
+            color: var(--text);
+            margin: 0;
+            padding: 20px;
+            line-height: 1.6;
+        }
+        .container { max-width: 800px; margin: 0 auto; }
+        header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 24px;
+            padding-bottom: 16px;
+            border-bottom: 1px solid var(--border);
+            flex-wrap: wrap;
+            gap: 10px;
+        }
+        h1 { font-size: 1.5rem; margin: 0; }
+        .badge {
+            background: #e0e7ff;
+            color: var(--accent);
+            font-size: 0.8rem;
+            padding: 4px 10px;
+            border-radius: 999px;
+            font-weight: 600;
+        }
+        .btn-group { display: flex; gap: 8px; }
+        button {
+            background-color: var(--accent);
+            color: white;
+            border: none;
+            padding: 10px 14px;
+            border-radius: 8px;
+            font-weight: 600;
+            cursor: pointer;
+        }
+        button.secondary {
+            background-color: #e2e8f0;
+            color: var(--text);
+        }
+        button:hover { opacity: 0.9; }
+        .settings-box {
+            background: var(--card-bg);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 20px;
+            margin-bottom: 20px;
+            display: none;
+        }
+        .settings-box input {
+            width: 100%;
+            box-sizing: border-box;
+            padding: 10px;
+            margin: 10px 0;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            font-size: 0.95rem;
+        }
+        .feed-grid { display: grid; gap: 16px; }
+        .card {
+            background: var(--card-bg);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 20px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.03);
+        }
+        .card-meta { font-size: 0.85rem; color: var(--muted); margin-bottom: 8px; }
+        .card h2 { font-size: 1.2rem; margin: 0 0 10px 0; }
+        .card h2 a { color: var(--text); text-decoration: none; }
+        .card h2 a:hover { color: var(--accent); }
+        .card p { margin: 0; color: #475569; }
+        .status { text-align: center; padding: 40px; color: var(--muted); }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <header>
+        <h1>Mein News-Feed <span class="badge">Zeitverzögert</span></h1>
+        <div class="btn-group">
+            <button class="secondary" onclick="toggleSettings()">⚙️ URL</button>
+            <button onclick="loadFeed()">Aktualisieren</button>
+        </div>
+    </header>
+
+    <div id="settings" class="settings-box">
+        <strong>Make Webhook-URL einrichten</strong>
+        <p style="font-size: 0.9rem; color: var(--muted); margin: 4px 0;">
+            Deine URL wird nur lokal in diesem Browser gespeichert und nicht auf GitHub veröffentlicht.
+        </p>
+        <input type="url" id="webhookInput" placeholder="https://make.com..." />
+        <button onclick="saveUrl()">Speichern & Laden</button>
+    </div>
+
+    <div id="status" class="status"></div>
+    <div id="feed" class="feed-grid"></div>
+</div>
+
+<script>
+    const STORAGE_KEY = "my_make_rss_webhook";
+
+    function toggleSettings(forceShow = null) {
+        const box = document.getElementById("settings");
+        const input = document.getElementById("webhookInput");
+        input.value = localStorage.getItem(STORAGE_KEY) || "";
+        
+        if (forceShow !== null) {
+            box.style.display = forceShow ? "block" : "none";
+        } else {
+            box.style.display = box.style.display === "none" ? "block" : "none";
+        }
+    }
+
+    function saveUrl() {
+        const url = document.getElementById("webhookInput").value.trim();
+        if (!url) return alert("Bitte gib eine gültige URL ein.");
+        localStorage.setItem(STORAGE_KEY, url);
+        toggleSettings(false);
+        loadFeed();
+    }
+
+    async function loadFeed() {
+        const webhookUrl = localStorage.getItem(STORAGE_KEY);
+        const statusEl = document.getElementById("status");
+        const feedEl = document.getElementById("feed");
+
+        if (!webhookUrl) {
+            statusEl.style.display = "block";
+            statusEl.textContent = "Bitte hinterlege oben über '⚙️ URL' einmalig deinen Make-Webhook.";
+            toggleSettings(true);
+            return;
+        }
+        
+        statusEl.style.display = "block";
+        statusEl.textContent = "Lade aktuelle Artikel von Make...";
+        feedEl.innerHTML = "";
+
+        try {
+            const response = await fetch(webhookUrl);
+            if (!response.ok) throw new Error("Netzwerkfehler beim Abrufen des Webhooks");
+            
+            const xmlText = await response.text();
+            const parser = new DOMParser();
+            const xmlDoc = parser.parseFromString(xmlText, "text/xml");
+            const items = xmlDoc.querySelectorAll("item");
+            
+            if (items.length === 0) {
+                statusEl.textContent = "Aktuell sind keine freigegebenen Artikel vorhanden.";
+                return;
+            }
+
+            statusEl.style.display = "none";
+
+            items.forEach(item => {
+                const title = item.querySelector("title")?.textContent || "Ohne Titel";
+                const link = item.querySelector("link")?.textContent || "#";
+                const description = item.querySelector("description")?.textContent || "";
+                const pubDateRaw = item.querySelector("pubDate")?.textContent || "";
+                
+                let formattedDate = pubDateRaw;
+                if (pubDateRaw) {
+                    const dateObj = new Date(pubDateRaw);
+                    if (!isNaN(dateObj)) {
+                        formattedDate = dateObj.toLocaleString("de-DE", {
+                            day: "2-digit", month: "2-digit", year: "numeric",
+                            hour: "2-digit", minute: "2-digit"
+                        }) + " Uhr";
+                    }
+                }
+
+                const card = document.createElement("article");
+                card.className = "card";
+                card.innerHTML = `
+                    <div class="card-meta">Freigegeben: ${formattedDate}</div>
+                    <h2><a href="${link}" target="_blank" rel="noopener">${title}</a></h2>
+                    <p>${description}</p>
+                `;
+                feedEl.appendChild(card);
+            });
+
+        } catch (error) {
+            statusEl.textContent = "Fehler beim Laden: " + error.message + " (Prüfe die URL und den CORS-Header in Make)";
+        }
+    }
+
+    loadFeed();
+</script>
+
+</body>
+</html>
